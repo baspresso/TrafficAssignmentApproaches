@@ -8,7 +8,6 @@ and a Python API, supported by reproducible computational experiments.
 
 [Benchmark study](docs/benchmarks/README.md) ·
 [Quick start](#quick-start) ·
-[Related publication](#related-publication) ·
 [Architecture](docs/architecture.md) ·
 [User guide](docs/usage.md)
 
