@@ -55,7 +55,7 @@ namespace TrafficAssignment {
       std::vector<std::size_t> counts;
       counts.reserve(network_.number_of_od_pairs());
       for (const auto& od_pair : network_.od_pairs()) {
-        const auto flows = od_pair.GetRoutesFlow();
+        const auto& flows = od_pair.GetRoutesFlow();
         counts.push_back(std::count_if(flows.begin(), flows.end(),
                                       [](T flow) { return flow > T(0); }));
       }

@@ -6,7 +6,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
-#include <numeric>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
 #include "Link.h"
 #include <memory>
 
@@ -76,12 +78,12 @@ public:
   }
 
   /// @brief Returns all routes (each represented as a list of link IDs).
-  std::vector <std::vector <int>> GetRoutes() const {
+  const std::vector<std::vector<int>>& GetRoutes() const {
     return routes_;
   }
 
   /// @brief Returns flow values for each route.
-  std::vector <T> GetRoutesFlow() const {
+  const std::vector<T>& GetRoutesFlow() const {
     return routes_flow_;
   }
 
@@ -114,60 +116,64 @@ public:
     return -1;
   }
 
-  /**
-   * @brief Sets new route flow values, enforcing flow conservation sum(F_k) = D_p.
-   *
-   * Normalizes the provided flows to match total demand, removes routes with
-   * non-positive flow, and updates the network's aggregate link flows.
-   * See Perederieieva et al. (2015) Eq. 2 for the flow conservation constraint.
-   *
-   * @param routes_flow_update New flow values for each route (will be normalized).
-   * @return Normalized flow values after conservation enforcement.
-   */
-  std::vector<T> SetRoutesFlow(std::vector<T> routes_flow_update) {
-      // 1. Validate: ensure at least one route has positive flow before modifying state
-      bool has_positive = false;
-      for (const auto& flow : routes_flow_update) {
-          if (flow > 0) { has_positive = true; break; }
-      }
-      if (!has_positive) {
-          throw std::invalid_argument("All route flows are non-positive");
-      }
+  /// One reusable set of buffers per shift method, shared across OD pairs.
+  struct FlowWorkspace {
+    explicit FlowWorkspace(std::size_t link_count) : contribution(link_count, T(-1)) {}
 
-      // 2. Remove previous contributions from network
-      for (const auto& [link_id, flow] : links_flow_) {
-          network_.SetLinkFlow(link_id, -flow);
-      }
-      links_flow_.clear();
+    std::vector<T> flows;
+    std::vector<int> links;
+    std::vector<T> contribution;  // -1 denotes a link outside the current union.
+  };
 
-      // 3. Filter invalid routes (non-positive flows)
-      for (int i = routes_flow_update.size() - 1; i >= 0; --i) {
-          if (routes_flow_update[i] <= 0) {
-              routes_.erase(routes_.begin() + i);
-              routes_flow_update.erase(routes_flow_update.begin() + i);
+  /// Set explicit route flows using the same projection as a solver shift.
+  const std::vector<T>& SetRoutesFlow(std::vector<T> flows) {
+    FlowWorkspace work(network_.number_of_links());
+    work.flows = std::move(flows);
+    SetRoutesFlow(work, false);
+    return routes_flow_;
+  }
+
+  /// Discard nonpositive flows, then normalize all survivors to OD demand.
+  /// A Newton overshoot can rescale a third path, so never clip the step.
+  T SetRoutesFlow(FlowWorkspace& work, bool score) {
+    auto& next = work.flows;
+    if (next.size() != routes_.size()) {
+      throw std::invalid_argument("Expected one flow per route");
+    }
+
+    T total = 0;
+    bool remove = false;
+    for (T flow : next) {
+      if (flow > 0) total += flow;
+      else remove = true;
+    }
+    if (!(total > 0)) throw std::invalid_argument("All route flows are non-positive");
+
+    bool changed = false;
+    for (std::size_t i = 0; i < next.size(); ++i) {
+      next[i] = next[i] > 0 ? next[i] * demand_ / total : 0;
+      if (next[i] != routes_flow_[i]) changed = true;
+    }
+    if (!changed && !remove) return 0;
+
+    const T change = changed ? UpdateLinkFlows(work, score) : T(0);
+    if (remove) {
+      for (std::size_t i = next.size(); i-- > 0;) {
+        if (next[i] != 0) continue;
+        if (!changed) {
+          // A newly added column may still have zero flow. Keep shared keys.
+          for (int a : routes_[i]) {
+            auto pos = links_flow_.find(a);
+            if (pos != links_flow_.end() && pos->second == 0) links_flow_.erase(pos);
           }
+        }
+        routes_.erase(routes_.begin() + i);
+        next.erase(next.begin() + i);
       }
-
-      // 3. Normalize flows to meet total demand
-      T total_flow = std::accumulate(routes_flow_update.begin(), 
-                                    routes_flow_update.end(), T(0));
-      routes_flow_.resize(routes_flow_update.size());
-      
-      for (size_t i = 0; i < routes_flow_update.size(); ++i) {
-          routes_flow_[i] = (routes_flow_update[i] * demand_) / total_flow;
-      }
-
-      // 4. Update network with new flows
-      for (size_t i = 0; i < routes_.size(); ++i) {
-          const T flow = routes_flow_[i];
-          for (int link_id : routes_[i]) {
-              links_flow_[link_id] += flow; // Track local contribution
-              network_.SetLinkFlow(link_id, flow); // Update network
-           }
-      }
-
-      return routes_flow_;
-  }  
+    }
+    routes_flow_.swap(next);
+    return change;
+  }
 
   // Graph algorithms
   // ----------------
@@ -261,6 +267,35 @@ public:
     }
   }
   private:
+    T UpdateLinkFlows(FlowWorkspace& work, bool score) {
+      // Include paths about to be removed. Their old contributions must also
+      // disappear from the network. Preserve first-visit order for scoring.
+      work.links.clear();
+      for (std::size_t i = 0; i < routes_.size(); ++i) {
+        for (int a : routes_[i]) {
+          T& value = work.contribution[a];
+          if (value < 0) {
+            work.links.push_back(a);
+            value = 0;
+          }
+          value += work.flows[i];
+        }
+      }
+
+      T before = 0, after = 0;
+      for (int a : work.links) {
+        auto pos = links_flow_.find(a);  // Initialized by AddNewRoute.
+        const T value = work.contribution[a];
+        if (score) before += network_.links()[a].DelayInteg();
+        network_.SetLinkFlow(a, value - pos->second);
+        if (score) after += network_.links()[a].DelayInteg();
+        if (value == 0) links_flow_.erase(pos);
+        else pos->second = value;
+        work.contribution[a] = -1;
+      }
+      return std::abs(before - after);
+    }
+
     // Core data members
     int origin_, dest_; ///< Node IDs for origin and destination
     T demand_;          ///< Total travel demand between O-D

@@ -226,7 +226,7 @@ namespace TrafficAssignment {
     void ProcessOriginODPairs(int origin_index) {
         for (const auto& [dest, od_index] : this->network().origin_info()[origin_index]) {
             if (this->network().od_pairs()[od_index].GetRoutesCount() > 1) {
-                ExecuteFlowShift(od_index);
+                UpdateExpectedDecrease(od_index, shift_method_->FlowShift(od_index, true));
             }
         }
     }
@@ -260,49 +260,17 @@ namespace TrafficAssignment {
     }
 
     void ProcessODQueue(const std::vector<std::pair<T, int>>& od_queue) {
+        // The queue is frozen for all full passes. Priorities are reset
+        // before the next queue is built, so these shifts need no scores.
         for (const auto& [_, od_index] : od_queue) {
-            ExecuteFlowShift(od_index);
+            shift_method_->FlowShift(od_index, false);
         }
     }
 
-
-    /// @brief Applies the shift method to one OD pair and tracks objective improvement.
-    void ExecuteFlowShift(int od_index) {
-        auto& od_pair = this->network().mutable_od_pairs()[od_index];
-        const auto routes = od_pair.GetRoutes();
-        const T before = CalculateRoutesObjective(routes);
-        if (this->network().od_pairs()[od_index].GetRoutesCount() == 1) {
-            UpdateExpectedDecrease(od_index, before, CalculateRoutesObjective(routes));
-            return;
-        }
-        const auto flow_shift = shift_method_->FlowShift(od_index);
-        od_pair.SetRoutesFlow(flow_shift);
-        
-        UpdateExpectedDecrease(od_index, before, CalculateRoutesObjective(routes));
-    }
-
-    void UpdateExpectedDecrease(int od_index, T before, T after) {
-        T delta = std::abs(before - after);
+    void UpdateExpectedDecrease(int od_index, T delta) {
         auto& current = objective_function_expected_decrease_[od_index];
-        
         current = (current == 0) ? delta :
             (1 - ema_alpha_) * delta + ema_alpha_ * current;
-    }
-    
-    /// @brief Computes partial Beckmann objective over links used by the given routes.
-    T CalculateRoutesObjective(const std::vector<std::vector<int>>& routes) {
-        T total = 0;
-        std::unordered_set<int> unique_links;
-        
-        for (const auto& route : routes) {
-            unique_links.insert(route.begin(), route.end());
-        }
-        
-        for (int link_id : unique_links) {
-            total += this->network().links()[link_id].DelayInteg();
-        }
-        
-        return total;
     }
 
     void Reset() override {
