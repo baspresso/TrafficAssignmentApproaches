@@ -1,0 +1,51 @@
+{
+  "seed": 37144,
+  "repeats": 3,
+  "datasets": {
+    "SiouxFalls": {
+      "utc": "2026-12-26T16:14:40.782592+00:00",
+      "plan_sha256": "db760d2c10a961f539786c6150a16d6f4d2fefe502da0b5b3288a99dfea8f59b",
+      "links": "ffd87a89aaa31f6c70571878f1177d4757d2de3727fb607d8fad956842ecf375",
+      "demand": "e9a526b05974d177d19ab842c902aea3761015de200b5ae240e2ba315d08458e",
+      "nodes": 24,
+      "arcs": 76,
+      "per_pattern": 20,
+      "eligible": 76,
+      "budget": 100000,
+      "multiplier": 5,
+      "lower_bound_gap": 9.602262019368923e-13,
+      "cpus": [
+        8
+      ]
+    },
+    "ChicagoSketch": {
+      "utc": "2026-12-26T16:14:57.012971+00:00",
+      "plan_sha256": "2f661c356a178342021ba2558ada1c1c121e2f14b2b67b7ff577dd31d8e5e6c4",
+      "links": "85cbebe366db40148d1d716cf38c69205fb6df8fe2aa8a09343d12640f7d87ae",
+      "demand": "e59e4712428d998a6c4ab16a4eea9f43e1975c0e00e2c19eb03b084c394a5623",
+      "nodes": 933,
+      "arcs": 2950,
+      "per_pattern": 12,
+      "eligible": 2176,
+      "budget": 50000,
+      "multiplier": 1,
+      "lower_bound_gap": 7.837353812809034e-13,
+      "cpus": [
+        0,
+        2,
+        4,
+        6,
+        8,
+        10
+      ]
+    }
+  },
+  "head": "cf2a8eb4399b7d8a021b571bc2ab8d8ca054a49d",
+  "system": "Linux-7.0.0-22-generic-x86_64-with-glibc2.43",
+  "python": "3.14.4 (main, Apr  8 2026, 04:02:31) [GCC 15.2.0]",
+  "numpy": "2.4.4",
+  "threads": 1,
+  "max_sweeps": 600,
+  "target": 1e-12,
+  "source": "375e0da93858c547230c5cf9ea8a96de4ccff29e"
+}
